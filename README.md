@@ -39,3 +39,15 @@ WeKnora（维娜拉）是腾讯开源的知识库问答系统，支持导入 PDF
 ## License
 
 应用本身遵循 [WeKnora 上游许可](https://github.com/Tencent/WeKnora)。打包与文档由 Lunn 维护。
+
+## weknora CLI
+
+应用内置 `weknora` 命令行工具（安装后自动链接到 NAS 的 `/usr/local/bin/weknora`，SSH 终端可直接使用）。服务端同时监听 `127.0.0.1:8080` 回环地址供 CLI 访问（不对局域网暴露）。
+
+```bash
+weknora profile add local --host http://127.0.0.1:8080 --use
+weknora auth login              # 或 echo "sk-..." | weknora auth login --with-token
+weknora kb list
+weknora chat "你的问题"
+weknora mcp serve               # 作为 MCP server 供 AI agent 调用
+```
