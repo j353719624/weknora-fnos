@@ -1,0 +1,61 @@
+#!/bin/bash
+
+# qBittorrent lifecycle — 依据官方商店包的 qbmonitor 约定内联实现。
+# 端口从 qBittorrent.conf 的 WebUI\Port 读取；LOG/PID 落 TRIM_PKGVAR。
+
+APPDIR="${TRIM_APPDEST:-/vol2/@appcenter/qBittorrent}"
+PKGVAR="${TRIM_PKGVAR:-/vol2/@appdata/qBittorrent}"
+APPNAME="${TRIM_APPNAME:-qBittorrent}"
+
+DNAME="qBittorrent"
+PACKAGE_BASE="/var/apps/${DNAME}/target"
+QBIT_BIN="qbittorrent-nox"
+QBIT_CONF="${PACKAGE_BASE}/qBittorrent/config/qBittorrent.conf"
+
+LOG_FILE="${PKGVAR}/${APPNAME}.log"
+PID_FILE="${PKGVAR}/${APPNAME}.pid"
+
+get_key_value() {
+  # 从 conf 读 "Section" 段的 "Key" 值（三参数：文件、段名、键名）
+  local file="$1" section="$2" key="$3"
+  awk -v sec="[$section]" -v key="$key" '
+    $0 == sec { insec=1; next }
+    /^\[/ { insec=0 }
+    insec && $1 == key { sub(/^[^=]*=/, ""); print; exit }
+  ' "$file" 2>/dev/null
+}
+
+PORT=$(get_key_value "$QBIT_CONF" "WebUI" "Port")
+[ -z "$PORT" ] && PORT=9085
+
+is_running() {
+  [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null
+}
+
+case "$1" in
+  start)
+    if is_running; then exit 0; fi
+    MEM=$(free -m | grep Mem: | awk '{print $2}')
+    ulimit -m $((MEM / 3 * 1024)) 2>/dev/null
+    cd "$APPDIR" || exit 1
+    nohup bin/qbittorrent-nox --profile="$PACKAGE_BASE" --configuration=conf \
+      --webui-port="$PORT" --confirm-legal-notice >> "$LOG_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+    ;;
+  stop)
+    if [ -f "$PID_FILE" ]; then
+      kill "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null
+      rm -f "$PID_FILE"
+    fi
+    pkill -f 'qbittorrent[-]nox' 2>/dev/null || true
+    ;;
+  status)
+    if is_running; then exit 0; fi
+    exit 3
+    ;;
+  *)
+    echo "Unknown command: $1" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    exit 1
+    ;;
+esac
+exit 0

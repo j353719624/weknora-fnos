@@ -1,0 +1,29 @@
+#!/bin/bash
+
+# Default display name
+DNAME="qBittorrent"
+
+PACKAGE_BASE="/var/apps/${DNAME}/target"
+SVC_CWD="${PACKAGE_BASE}"
+QBIT_BIN="qbittorrent-nox"
+PROT=`get_key_value "${QBIT_CONF}" "WebUI\HTTPS\Enabled"`
+PORT=`get_key_value "${QBIT_CONF}" "WebUI\Port"`
+# start-stop-status script redirect stdout/stderr to LOG_FILE
+
+
+
+LOG_FILE="${TRIM_PKGVAR}/${TRIM_APPNAME}.log"
+
+# Service command has to deliver its pid into PID_FILE
+PID_FILE="${TRIM_PKGVAR}/${TRIM_APPNAME}.pid"
+
+MEM=`free -m | grep Mem: | awk {'print $2'}`
+ulimit -m `expr $MEM / 3 \* 1024`
+
+### Package specific variables and functions
+### ----------------------------------------
+
+SERVICE_COMMAND[0]="bin/${QBIT_BIN} --profile="${PACKAGE_BASE}" --configuration="conf" --webui-port="${PORT}""
+
+SVC_BACKGROUND=y
+SVC_WRITE_PID=y
