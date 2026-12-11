@@ -1,0 +1,27 @@
+#!/bin/bash
+
+# Stop the app process before uninstall proceeds.
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+if [ -f "$PID_FILE" ]; then
+  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid" 2>/dev/null || true
+    count=0
+    while kill -0 "$pid" 2>/dev/null && [ "$count" -lt 10 ]; do
+      sleep 1
+      count=$((count + 1))
+    done
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+  rm -f "$PID_FILE"
+fi
+rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
+
+# Data retention choice collected from wizard/uninstall.
+# fnOS keeps @appdata/@appconf across uninstalls by default; only wipe
+# when the user explicitly chose deletion.
+if [ "${wizard_keep_data:-keep}" = "delete" ]; then
+  rm -rf "${TRIM_PKGVAR}" "${TRIM_PKGETC}" 2>/dev/null || true
+fi
+
+exit 0

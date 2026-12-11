@@ -1,0 +1,22 @@
+{
+  "data-share": {
+    "shares": [
+      {
+        "name": "weknora/files"
+      }
+    ]
+  },
+  "usr-local-linker": {
+    "bin": [
+      "bin/weknora"
+    ]
+  },
+  "docker-project": {
+    "projects": [
+      {
+        "name": "weknora",
+        "path": "docker"
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+#!/bin/bash
+# install_init: runs at install time, BEFORE the docker-project compose up.
+# Generates app/docker/.env with fresh secrets so docker-compose.yaml can
+# interpolate POSTGRES_PASSWORD / REDIS_PASSWORD. If docker is unavailable the
+# marker file is omitted and cmd/main falls back to Lite (sqlite) mode.
+set -u
+
+APP_DOCKER_DIR="${TRIM_APPDEST}/app/docker"
+MARKER="${APP_DOCKER_DIR}/.env"
+
+gen_secret() { head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+
+if command -v docker >/dev/null 2>&1; then
+  mkdir -p "$APP_DOCKER_DIR" 2>/dev/null || true
+  if [ ! -f "$MARKER" ]; then
+    cat > "$MARKER" <<EOF
+POSTGRES_PASSWORD=$(gen_secret)
+REDIS_PASSWORD=$(gen_secret)
+TRIM_PKGVAR=${TRIM_PKGVAR:-/var/apps/weknora/var}
+EOF
+    chmod 600 "$MARKER" 2>/dev/null || true
+  fi
+  # Pre-create data dirs so the docker-engine mounts succeed on first up.
+  mkdir -p "${TRIM_PKGVAR}/docker/pgdata" "${TRIM_PKGVAR}/docker/redis-data" 2>/dev/null || true
+fi
+
+exit 0

@@ -1,0 +1,16 @@
+appname               = weknora
+version               = 0.9.1
+display_name          = WeKnora
+desc                  = WeKnora（维娜拉）是腾讯开源的知识库问答系统，支持导入 PDF、Word、网页以及飞书、Notion、Confluence、语雀、钉钉等平台的资料。用户可以围绕这些资料提问，并通过回答中的引用查看原文。本包为飞牛 fnOS 原生 Lite 单机版：统一网关接入、不占端口、零 Docker 依赖。
+source                = thirdparty
+platform              = x86
+maintainer            = Tencent WeKnora
+maintainer_url        = https://github.com/Tencent/WeKnora
+distributor           = Lunn
+distributor_url       = https://github.com
+os_min_version        = 1.1.3100
+desktop_uidir         = ui
+desktop_applaunchname = weknora.main
+ctl_stop              = true
+changelog             = 官方 v0.9.1 对齐版：统一网关访问；内置 anydoc 进程内解析引擎；DuckDB 离线扩展；卸载数据保留向导。
+checksum              = 4f042dcbb1a3b8b58b68140da054554c

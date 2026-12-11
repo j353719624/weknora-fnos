@@ -1,0 +1,33 @@
+[
+  {
+    "stepTitle": "确认卸载",
+    "items": [
+      {
+        "type": "radio",
+        "field": "wizard_keep_data",
+        "label": "数据保留选项",
+        "initValue": "keep",
+        "options": [
+          {
+            "label": "保留数据（推荐）- 将来重新安装时可恢复",
+            "value": "keep"
+          },
+          {
+            "label": "删除所有数据 - 此操作不可恢复！",
+            "value": "delete"
+          }
+        ],
+        "rules": [
+          {
+            "required": true,
+            "message": "请选择数据处理方式"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "警告：选择删除数据后，所有应用数据将永久丢失，无法恢复。数据包含知识库、数据库、配置与上传的文件。"
+      }
+    ]
+  }
+]

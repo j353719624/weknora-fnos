@@ -1,0 +1,35 @@
+services:
+  pg:
+    image: paradedb/paradedb:v0.25.11-pg17
+    container_name: weknora-pg
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:15432:5432"
+    environment:
+      POSTGRES_USER: weknora
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      POSTGRES_DB: weknora
+    volumes:
+      - "${TRIM_PKGVAR}/docker/pgdata:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U weknora"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7.0-alpine
+    container_name: weknora-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16379:6379"
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+    volumes:
+      - "${TRIM_PKGVAR}/docker/redis-data:/data"
+
+  docreader:
+    image: wechatopenai/weknora-docreader:latest
+    container_name: weknora-docreader
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:50051:50051"

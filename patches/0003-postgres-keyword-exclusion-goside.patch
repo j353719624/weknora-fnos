@@ -1,0 +1,41 @@
+diff --git a/internal/application/repository/retriever/postgres/repository.go b/internal/application/repository/retriever/postgres/repository.go
+index cc66e61..286d9d1 100644
+--- a/internal/application/repository/retriever/postgres/repository.go
++++ b/internal/application/repository/retriever/postgres/repository.go
+@@ -287,8 +287,13 @@ func (g *pgRepository) KeywordsRetrieve(ctx context.Context,
+ 		SQL:  "(is_enabled IS NULL OR is_enabled = ?)",
+ 		Vars: []interface{}{true},
+ 	})
+-	if exclusion := generatedQuestionExclusionClause(params.ExcludeGeneratedQuestionKBIDs); exclusion != nil {
+-		conds = append(conds, exclusion)
++	// NOTE: the generated-question exclusion is deliberately NOT a SQL clause
++	// here. ParadeDB's BM25 planner rejects the substr/|| predicate shape
++	// ("Unsupported query shape", pg_search 0.25.x), which would break every
++	// keyword retrieval. It is applied as a Go-side post-filter below.
++	excludeSet := make(map[string]struct{}, len(params.ExcludeGeneratedQuestionKBIDs))
++	for _, id := range params.ExcludeGeneratedQuestionKBIDs {
++		excludeSet[id] = struct{}{}
+ 	}
+ 	conds = append(conds, clause.OrderBy{Columns: []clause.OrderByColumn{
+ 		{Column: clause.Column{Name: "score"}, Desc: true},
+@@ -319,6 +324,20 @@ func (g *pgRepository) KeywordsRetrieve(ctx context.Context,
+ 		return nil, err
+ 	}
+ 
++	// Generated-question exclusion, Go-side (see NOTE above): drop rows that
++	// look like synthetic question chunks for the excluded knowledge bases.
++	if len(excludeSet) > 0 {
++		filtered := embeddingDBList[:0]
++		for _, row := range embeddingDBList {
++			if _, excluded := excludeSet[row.KnowledgeBaseID]; excluded &&
++				types.IsGeneratedQuestionSource(row.ChunkID, row.SourceID, types.SourceType(row.SourceType)) {
++				continue
++			}
++			filtered = append(filtered, row)
++		}
++		embeddingDBList = filtered
++	}
++
+ 	logger.GetLogger(ctx).Infof("[Postgres] Keywords retrieval found %d results", len(embeddingDBList))
+ 	results := make([]*types.IndexWithScore, len(embeddingDBList))
+ 	const maxKeywordResultLog = 8

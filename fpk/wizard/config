@@ -1,0 +1,26 @@
+[
+  {
+    "stepTitle": "运行设置",
+    "items": [
+      {
+        "type": "text",
+        "field": "wizard_api_port",
+        "label": "API 访问端口",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入端口号"
+          },
+          {
+            "pattern": "^[0-9]{1,5}$",
+            "message": "端口必须是数字"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "修改后 CLI / MCP 客户端的访问地址需同步更新（ZCode 配置里 weknora 的 url）。"
+      }
+    ]
+  }
+]

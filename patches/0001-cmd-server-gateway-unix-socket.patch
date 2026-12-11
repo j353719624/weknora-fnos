@@ -1,0 +1,92 @@
+diff --git a/cmd/server/main.go b/cmd/server/main.go
+index fd27d16..bf04671 100644
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -25,9 +25,12 @@ package main
+ import (
+ 	"context"
+ 	"fmt"
++	"net"
+ 	"net/http"
++	"net/url"
+ 	"os"
+ 	"os/signal"
++	"strings"
+ 	"time"
+ 
+ 	"github.com/gin-gonic/gin"
+@@ -83,15 +86,50 @@ func main() {
+ 		systemSettingSvc interfaces.SystemSettingService,
+ 		modelCatalogSvc *service.ModelCatalogService,
+ 	) error {
+-		// Create HTTP server
+-		server := &http.Server{
+-			Handler: router,
++		// Create HTTP server. 统一网关模式：handler 套一层宽松前缀剥离
++		// （带 /app/<app>/ 前缀的剥掉，LAN 直连不带的原样放行——
++		// http.StripPrefix 对无前缀路径会回 404，故不用它）。
++		gatewayPrefix := strings.TrimSpace(os.Getenv("WEKNORA_GATEWAY_PREFIX"))
++		socketPath := strings.TrimSpace(os.Getenv("WEKNORA_UNIX_SOCKET"))
++		lanListen := strings.TrimSpace(os.Getenv("WEKNORA_LAN_LISTEN"))
++
++		var handler http.Handler = router
++		if gatewayPrefix != "" {
++			handler = lenientStripPrefix(gatewayPrefix, router)
++		}
++		server := &http.Server{Handler: handler}
++
++		var listener net.Listener
++		if socketPath != "" {
++			_ = os.Remove(socketPath) // 清掉上次异常退出留下的 stale socket
++			ul, err := net.Listen("unix", socketPath)
++			if err != nil {
++				return fmt.Errorf("failed to listen on unix socket %s: %v", socketPath, err)
++			}
++			listener = ul
++			logger.Infof(context.Background(), "Server listening on unix:%s (gateway prefix %q)", socketPath, gatewayPrefix)
++		} else {
++			addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
++			l, err := listenWithRetry(addr, 10, 300*time.Millisecond)
++			if err != nil {
++				return fmt.Errorf("failed to start server: %v", err)
++			}
++			listener = l
+ 		}
+ 
+-		addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
+-		listener, err := listenWithRetry(addr, 10, 300*time.Millisecond)
+-		if err != nil {
+-			return fmt.Errorf("failed to start server: %v", err)
++		if lanListen != "" {
++			go func() {
++				ln, err := net.Listen("tcp", lanListen)
++				if err != nil {
++					fmt.Fprintf(os.Stderr, "warning: LAN listen %s: %v\n", lanListen, err)
++					return
++				}
++				lanSrv := &http.Server{Handler: router}
++				logger.Infof(context.Background(), "LAN listener on %s", lanListen)
++				if err := lanSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
++					fmt.Fprintf(os.Stderr, "warning: LAN serve: %v\n", err)
++				}
++			}()
+ 		}
+ 
+ 		ctx, done := context.WithCancel(context.Background())
+@@ -160,3 +198,16 @@ func main() {
+ 		logger.Fatalf(context.Background(), "Failed to run application: %v", err)
+ 	}
+ }
++
++// lenientStripPrefix is the handler middleware counterpart.
++func lenientStripPrefix(prefix string, h http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if p := r.URL.Path; strings.HasPrefix(p, prefix) {
++			r2 := r.Clone(r.Context())
++			r2.URL.Path = strings.TrimPrefix(p, prefix)
++			h.ServeHTTP(w, r2)
++			return
++		}
++		h.ServeHTTP(w, r)
++	})
++}

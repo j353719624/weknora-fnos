@@ -1,0 +1,253 @@
+#!/bin/bash
+
+# WeKnora Lite (native, fnOS unified gateway) - lifecycle script
+# The binary serves the SPA + API over a unix socket at ${TRIM_APPDEST}/app.sock;
+# the fnOS gateway forwards /app/weknora/* to it. No TCP port is used.
+
+BIN="${TRIM_APPDEST}/bin/WeKnora-lite"
+ENV_FILE="${TRIM_PKGETC}/weknora.env"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+WEB_DIR="${TRIM_APPDEST}/web"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+GATEWAY_PREFIX="/app/weknora"
+
+SHARE_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+[ -z "$SHARE_DIR" ] && SHARE_DIR="${TRIM_PKGVAR}/files"
+case "$SHARE_DIR" in
+  */files) FILES_DIR="$SHARE_DIR" ;;
+  *) FILES_DIR="$SHARE_DIR/files" ;;
+esac
+LOG_FILE="${FILES_DIR}/app.log"
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+}
+
+# 32 hex chars from /dev/urandom (no openssl dependency)
+gen_secret() {
+  head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'
+}
+
+ensure_env() {
+  if [ -f "$ENV_FILE" ]; then
+    # Upgrade path: add keys introduced after the first boot.
+    if ! grep -q '^JIEBA_DICT_DIR=' "$ENV_FILE" 2>/dev/null; then
+      echo "JIEBA_DICT_DIR=${TRIM_APPDEST}/dict/jieba" >> "$ENV_FILE"
+    fi
+    return 0
+  fi
+  mkdir -p "$TRIM_PKGETC" 2>/dev/null || true
+
+  # Standard package: NO silent Lite fallback. Docker is a hard requirement.
+  # Missing secrets (docker absent at install) or unreachable postgres both
+  # fail loudly so App Center shows the app as failed with the reason.
+  if [ ! -f "$docker_env" ]; then
+    log_msg "FATAL: ${docker_env} missing — Docker was not available at install."
+    {
+      echo "WeKnora 标准版需要 Docker 环境（PostgreSQL/Redis/DocReader 容器栈）。"
+      echo "安装时未检测到 Docker，未创建容器。请安装/启用 Docker 后卸载并重新安装本应用，"
+      echo "或在无 Docker 的机器上改用轻量版安装包（weknora_0.9.1_final_gw.fpk）。"
+    } > "$TRIM_TEMP_LOGFILE" 2>/dev/null
+    exit 1
+  fi
+  # shellcheck disable=SC1090
+  . "$docker_env"
+  local up=0
+  for i in $(seq 1 60); do
+    if (echo > /dev/tcp/127.0.0.1/15432) 2>/dev/null; then up=1; break; fi
+    sleep 2
+  done
+  if [ "$up" != "1" ] || [ -z "${POSTGRES_PASSWORD:-}" ] || [ -z "${REDIS_PASSWORD:-}" ]; then
+    log_msg "FATAL: postgres @127.0.0.1:15432 not reachable after 120s (compose stack failed?)."
+    {
+      echo "WeKnora 标准版容器栈未就绪：127.0.0.1:15432 连接失败（等待 120 秒超时）。"
+      echo "请在 Docker 界面检查 weknora-pg / weknora-redis / weknora-docreader 三个容器的状态与日志，"
+      echo "修复后重新启动本应用。数据目录：${TRIM_PKGVAR}/docker/"
+    } > "$TRIM_TEMP_LOGFILE" 2>/dev/null
+    exit 1
+  fi
+  cat > "$ENV_FILE" <<EOF
+EDITION=standard
+GIN_MODE=release
+LOG_LEVEL=info
+TZ=${TRIM_SYS_TIMEZONE:-Asia/Shanghai}
+DB_DRIVER=postgres
+DB_HOST=127.0.0.1
+DB_PORT=15432
+DB_USER=weknora
+DB_PASSWORD=${POSTGRES_PASSWORD}
+DB_NAME=weknora
+RETRIEVE_DRIVER=postgres
+REDIS_ADDR=127.0.0.1:16379
+REDIS_PASSWORD=${REDIS_PASSWORD}
+STORAGE_TYPE=local
+LOCAL_STORAGE_BASE_DIR=${FILES_DIR}
+DOCREADER_ADDR=127.0.0.1:50051
+DOCREADER_TRANSPORT=grpc
+SYSTEM_AES_KEY=$(gen_secret)
+JWT_SECRET=$(gen_secret)
+NEO4J_ENABLE=false
+WEKNORA_SANDBOX_MODE=disabled
+DISABLE_REGISTRATION=false
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_OPTIONAL=true
+CONCURRENCY_POOL_SIZE=5
+EOF
+  chmod 600 "$ENV_FILE" 2>/dev/null || true
+  log_msg "Generated STANDARD config (docker compose stack detected): $ENV_FILE"
+}
+
+check_process() {
+  kill -0 "$1" 2>/dev/null
+}
+
+status_app() {
+  if [ -f "$PID_FILE" ]; then
+    local pid
+    pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+    if [ -n "$pid" ] && check_process "$pid"; then
+      return 0
+    fi
+    rm -f "$PID_FILE"
+  fi
+  return 1
+}
+
+diag() {
+  # One-time diagnostics into the shared log: env, binary, dynamic deps.
+  {
+    echo "===== WeKnora diagnostics $(date '+%F %T') ====="
+    echo "TRIM_APPDEST=$TRIM_APPDEST"
+    echo "TRIM_PKGVAR=$TRIM_PKGVAR"
+    echo "TRIM_PKGETC=$TRIM_PKGETC"
+    echo "TRIM_DATA_SHARE_PATHS=$TRIM_DATA_SHARE_PATHS"
+    echo "FILES_DIR=$FILES_DIR"
+    echo "uname: $(uname -m) $(uname -r)"
+    echo "id: $(id 2>&1)"
+    echo "glibc: $(ldd --version 2>/dev/null | head -1)"
+    echo "--- binary head ---"
+    head -c 4 "$BIN" | od -An -c
+    echo "--- ldd trace (missing libs listed as 'not found') ---"
+    LD_TRACE_LOADED_OBJECTS=1 "$BIN" 2>&1 | head -40
+    echo "===== end diagnostics ====="
+  } >> "$LOG_FILE" 2>&1
+}
+
+start_app() {
+  if status_app; then
+    return 0
+  fi
+
+  ensure_env
+  mkdir -p "${TRIM_PKGVAR}/data" "${TRIM_PKGVAR}/logs" "${TRIM_PKGVAR}/home" "${FILES_DIR}" 2>/dev/null || true
+  # Seed DuckDB's local extension repo with bundled spatial/excel extensions
+  # (linux_amd64, built for DuckDB v1.5.2). With these present, INSTALL/LOAD
+  # resolve locally and never touch extensions.duckdb.org, so startup cannot
+  # hang without egress. xlsx ingest keeps working offline.
+  local extdir="${TRIM_PKGVAR}/home/.duckdb/extensions/v1.5.2/linux_amd64"
+  mkdir -p "$extdir" 2>/dev/null || true
+  for e in spatial excel; do
+    if [ -f "${TRIM_APPDEST}/duckdb-ext/${e}.duckdb_extension" ] && [ ! -f "${extdir}/${e}.duckdb_extension" ]; then
+      cp "${TRIM_APPDEST}/duckdb-ext/${e}.duckdb_extension" "${extdir}/" 2>/dev/null || true
+    fi
+  done
+  chmod +x "$BIN" 2>/dev/null || true
+
+  if [ ! -f "$LOG_FILE" ]; then
+    diag
+  fi
+
+  log_msg "Starting WeKnora Lite (gateway $GATEWAY_PREFIX, socket $SOCKET_PATH)..."
+  rm -f "$SOCKET_PATH"
+  cd "$TRIM_APPDEST" || exit 1
+  # JIEBA_DICT_DIR must be a REAL process env var: gojieba panics during Go
+  # package init, which runs before main() loads ENV_FILE. Parent-exported
+  # env is visible from the first instruction of the new process.
+  # HOME is required by DuckDB: with no home directory it throws IOException
+  # ("Can't find the home directory") and aborts during NewDuckDB init.
+  # DuckDB extensions are pre-seeded into $HOME/.duckdb/extensions (see above),
+  # so INSTALL/LOAD resolve locally; do NOT set DUCKDB_SKIP_EXTENSION_LOAD.
+  HOME="${TRIM_PKGVAR}/home" \
+  JIEBA_DICT_DIR="${TRIM_APPDEST}/dict/jieba" \
+  ENV_FILE="$ENV_FILE" \
+  WEKNORA_UNIX_SOCKET="$SOCKET_PATH" \
+  WEKNORA_GATEWAY_PREFIX="$GATEWAY_PREFIX" \
+  WEKNORA_LAN_LISTEN=":${wizard_api_port:-18081}" \
+  nohup "$BIN" >> "$LOG_FILE" 2>&1 &
+  echo "$!" > "$PID_FILE"
+  log_msg "Started WeKnora Lite (pid $(cat "$PID_FILE"))"
+
+  # Startup survival check: report early death to fnOS via TRIM_TEMP_LOGFILE.
+  sleep 3
+  local pid
+  pid="$(head -n 1 "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
+  if [ -z "$pid" ] || ! check_process "$pid"; then
+    rm -f "$PID_FILE"
+    log_msg "PROCESS DIED within 3s of start"
+    {
+      echo "WeKnora process died right after start. Last log lines:"
+      tail -n 40 "$LOG_FILE"
+    } > "$TRIM_TEMP_LOGFILE" 2>/dev/null
+  else
+    # Gateway connect fix: the fnOS gateway process may run under a different
+    # uid than the app user. Unix socket connect needs write permission on the
+    # socket file and execute/write on its parent directory.
+    if [ -S "$SOCKET_PATH" ]; then
+      chmod 755 "$TRIM_APPDEST" 2>/dev/null || true
+      chmod 666 "$SOCKET_PATH" 2>/dev/null || true
+      log_msg "Socket ready: $SOCKET_PATH (perms relaxed for gateway)"
+    else
+      log_msg "WARNING: socket $SOCKET_PATH not present after start"
+    fi
+  fi
+}
+
+stop_app() {
+  log_msg "Stopping WeKnora Lite..."
+
+  if [ ! -f "$PID_FILE" ]; then
+    return 0
+  fi
+
+  local pid
+  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+
+  if [ -z "$pid" ] || ! check_process "$pid"; then
+    rm -f "$PID_FILE"
+    return 0
+  fi
+
+  kill -TERM "$pid" 2>> "$LOG_FILE" || true
+
+  local count=0
+  while check_process "$pid" && [ "$count" -lt 15 ]; do
+    sleep 1
+    count=$((count + 1))
+  done
+
+  if check_process "$pid"; then
+    kill -KILL "$pid" 2>> "$LOG_FILE" || true
+  fi
+
+  rm -f "$PID_FILE"
+  log_msg "Stopped WeKnora Lite"
+}
+
+case "$1" in
+  start)
+    start_app
+    ;;
+  stop)
+    stop_app
+    ;;
+  status)
+    if status_app; then
+      exit 0
+    fi
+    exit 3
+    ;;
+  *)
+    echo "Unknown command: $1" > "$TRIM_TEMP_LOGFILE"
+    exit 1
+    ;;
+esac

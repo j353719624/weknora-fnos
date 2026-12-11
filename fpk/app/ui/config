@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "weknora.main": {
+      "title": "WeKnora",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/weknora",
+      "gatewaySocket": "app.sock",
+      "url": "/app/weknora",
+      "allUsers": true
+    }
+  }
+}
