@@ -1,6 +1,6 @@
 [
   {
-    "stepTitle": "初始配置",
+    "stepTitle": "基础设置",
     "items": [
       {
         "type": "text",
@@ -20,7 +20,123 @@
       },
       {
         "type": "tips",
-        "helpText": "该端口供 weknora CLI、MCP 及局域网 API 客户端访问（带 API Key 认证，仅内网可达）。桌面图标走统一网关，不受此端口影响。"
+        "helpText": "该端口供 weknora CLI、MCP 及局域网 API 客户端访问（带 API Key 认证，仅内网可达）。桌面图标走统一网关，不受此端口影响。本应用依赖 PostgreSQL 17 / Redis / Neo4j / DocReader 四个应用，应用中心会先自动安装它们。"
+      }
+    ]
+  },
+  {
+    "stepTitle": "数据库连接（PostgreSQL 17 应用）",
+    "items": [
+      {
+        "type": "text",
+        "field": "wizard_pg_port",
+        "label": "PostgreSQL 端口",
+        "initValue": "15433",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入端口号"
+          },
+          {
+            "pattern": "^[0-9]{4,5}$",
+            "message": "端口必须是 4 到 5 位数字"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_db_name",
+        "label": "数据库名",
+        "initValue": "weknora",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入数据库名"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_db_user",
+        "label": "数据库账号",
+        "initValue": "weknora",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入账号"
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "field": "wizard_db_password",
+        "label": "数据库密码",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入密码"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "填 PostgreSQL 17 检索版应用安装时创建的库与账号（在该应用向导中设置）。WeKnora 首次启动会自动建表；检索所需的 pg_search / pgvector 扩展由该应用预装。"
+      }
+    ]
+  },
+  {
+    "stepTitle": "Redis 连接（Redis 7 应用）",
+    "items": [
+      {
+        "type": "text",
+        "field": "wizard_redis_port",
+        "label": "Redis 端口",
+        "initValue": "16379",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入端口号"
+          },
+          {
+            "pattern": "^[0-9]{4,5}$",
+            "message": "端口必须是 4 到 5 位数字"
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "field": "wizard_redis_password",
+        "label": "Redis 密码",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入密码"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "填 Redis 7 应用安装向导中设置的端口与密码。"
+      }
+    ]
+  },
+  {
+    "stepTitle": "Neo4j 连接（可选）",
+    "items": [
+      {
+        "type": "text",
+        "field": "wizard_neo4j_port",
+        "label": "Neo4j bolt 端口（留空不启用图检索）",
+        "initValue": "7687"
+      },
+      {
+        "type": "password",
+        "field": "wizard_neo4j_password",
+        "label": "Neo4j 密码（留空不启用图检索）"
+      },
+      {
+        "type": "tips",
+        "helpText": "填 Neo4j 应用安装向导中设置的密码即可启用 GraphRAG 图谱检索；留空则跳过，之后可在配置中再启用。"
       }
     ]
   }
