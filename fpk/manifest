@@ -1,7 +1,7 @@
 appname               = weknora
 version               = 0.9.1
 display_name          = WeKnora
-desc                  = WeKnora（维娜拉）是腾讯开源的知识库问答系统，支持导入 PDF、Word、网页以及飞书、Notion、Confluence、语雀、钉钉等平台的资料。用户可以围绕这些资料提问，并通过回答中的引用查看原文。本包为飞牛 fnOS 原生 Lite 单机版：统一网关接入、不占端口、零 Docker 依赖。
+desc                  = WeKnora（维娜拉）是腾讯开源的知识库问答系统，支持导入 PDF、Word、网页以及飞书、Notion、Confluence、语雀、钉钉等平台的资料。用户可以围绕这些资料提问，并通过回答中的引用查看原文。本包为飞牛 fnOS 原生标准版：依赖本机 PostgreSQL 17 / Redis / Neo4j / DocReader 应用（自动处理安装顺序），零 Docker。
 source                = thirdparty
 platform              = x86
 maintainer            = Tencent WeKnora
@@ -12,5 +12,5 @@ os_min_version        = 1.1.3100
 desktop_uidir         = ui
 desktop_applaunchname = weknora.main
 ctl_stop              = true
-changelog             = 官方 v0.9.1 对齐版：统一网关访问；内置 anydoc 进程内解析引擎；DuckDB 离线扩展；卸载数据保留向导。
-checksum              = 4f042dcbb1a3b8b58b68140da054554c
+changelog             = 基础设施全原生（PostgreSQL 17 检索版 / Redis 7 / Neo4j / DocReader 四个应用随本应用自动安装），移除 Docker Compose 依赖；卸载数据保留向导不变。0.9.1：官方 v0.9.1 对齐版；统一网关访问；卸载数据保留向导。
+install_dep_apps        = pg17paradedb:fnredis:neo4jgraph:docreader
