@@ -10,13 +10,5 @@
     "bin": [
       "bin/weknora"
     ]
-  },
-  "docker-project": {
-    "projects": [
-      {
-        "name": "weknora",
-        "path": "docker"
-      }
-    ]
   }
 }
