@@ -38,34 +38,42 @@ ensure_env() {
   fi
   mkdir -p "$TRIM_PKGETC" 2>/dev/null || true
 
-  # Standard package: NO silent Lite fallback. Docker is a hard requirement.
-  # Missing secrets (docker absent at install) or unreachable postgres both
-  # fail loudly so App Center shows the app as failed with the reason.
-  if [ ! -f "$docker_env" ]; then
-    log_msg "FATAL: ${docker_env} missing — Docker was not available at install."
+  # 原生依赖版：连接信息来自安装向导（依赖应用已由 install_dep_apps 先装）。
+  # 缺任一必填项就大声失败，让应用中心把原因显示出来。
+  if [ -z "${wizard_db_password:-}" ] || [ -z "${wizard_redis_password:-}" ]; then
+    log_msg "FATAL: 向导未提供数据库/Redis 连接信息，无法生成配置。"
     {
-      echo "WeKnora 标准版需要 Docker 环境（PostgreSQL/Redis/DocReader 容器栈）。"
-      echo "安装时未检测到 Docker，未创建容器。请安装/启用 Docker 后卸载并重新安装本应用，"
-      echo "或在无 Docker 的机器上改用轻量版安装包（weknora_0.9.1_final_gw.fpk）。"
+      echo "WeKnora 原生版依赖本机的 PostgreSQL 17 / Redis / DocReader 应用（Neo4j 可选）。"
+      echo "本次安装未收到数据库与 Redis 的连接信息，无法继续。请卸载后重新安装并填写向导。"
     } > "$TRIM_TEMP_LOGFILE" 2>/dev/null
     exit 1
   fi
-  # shellcheck disable=SC1090
-  . "$docker_env"
+
+  # 依赖应用可能与本应用同一批安装：给 PostgreSQL/Redis 各 120 秒就绪等待。
   local up=0
   for i in $(seq 1 60); do
-    if (echo > /dev/tcp/127.0.0.1/15432) 2>/dev/null; then up=1; break; fi
+    if (echo > /dev/tcp/127.0.0.1/${wizard_pg_port:-15433}) 2>/dev/null; then up=1; break; fi
     sleep 2
   done
-  if [ "$up" != "1" ] || [ -z "${POSTGRES_PASSWORD:-}" ] || [ -z "${REDIS_PASSWORD:-}" ]; then
-    log_msg "FATAL: postgres @127.0.0.1:15432 not reachable after 120s (compose stack failed?)."
+  if [ "$up" != "1" ]; then
+    log_msg "FATAL: postgres @127.0.0.1:${wizard_pg_port:-15433} not reachable after 120s."
     {
-      echo "WeKnora 标准版容器栈未就绪：127.0.0.1:15432 连接失败（等待 120 秒超时）。"
-      echo "请在 Docker 界面检查 weknora-pg / weknora-redis / weknora-docreader 三个容器的状态与日志，"
-      echo "修复后重新启动本应用。数据目录：${TRIM_PKGVAR}/docker/"
+      echo "PostgreSQL（pg17paradedb 应用）未在 127.0.0.1:${wizard_pg_port:-15433} 就绪（等待 120 秒超时）。"
+      echo "请确认该应用已启动，再重新启动本应用。"
     } > "$TRIM_TEMP_LOGFILE" 2>/dev/null
     exit 1
   fi
+
+  if [ -n "${wizard_neo4j_password:-}" ]; then
+    NEO4J_ENABLE=true
+    NEO4J_PASSWORD_BLOCK="NEO4J_PASSWORD=${wizard_neo4j_password}
+NEO4J_USERNAME=neo4j"
+  else
+    NEO4J_ENABLE=false
+    NEO4J_PASSWORD_BLOCK="NEO4J_PASSWORD=
+NEO4J_USERNAME=neo4j"
+  fi
+
   cat > "$ENV_FILE" <<EOF
 EDITION=standard
 GIN_MODE=release
@@ -73,28 +81,28 @@ LOG_LEVEL=info
 TZ=${TRIM_SYS_TIMEZONE:-Asia/Shanghai}
 DB_DRIVER=postgres
 DB_HOST=127.0.0.1
-DB_PORT=15432
-DB_USER=weknora
-DB_PASSWORD=${POSTGRES_PASSWORD}
-DB_NAME=weknora
+DB_PORT=${wizard_pg_port:-15433}
+DB_USER=${wizard_db_user:-weknora}
+DB_PASSWORD=${wizard_db_password}
+DB_NAME=${wizard_db_name:-weknora}
 RETRIEVE_DRIVER=postgres
-REDIS_ADDR=127.0.0.1:16379
-REDIS_PASSWORD=${REDIS_PASSWORD}
+REDIS_ADDR=127.0.0.1:${wizard_redis_port:-16379}
+REDIS_PASSWORD=${wizard_redis_password}
 STORAGE_TYPE=local
 LOCAL_STORAGE_BASE_DIR=${FILES_DIR}
 DOCREADER_ADDR=127.0.0.1:50051
 DOCREADER_TRANSPORT=grpc
 SYSTEM_AES_KEY=$(gen_secret)
 JWT_SECRET=$(gen_secret)
-NEO4J_ENABLE=false
+NEO4J_ENABLE=$NEO4J_ENABLE
+NEO4J_URI=bolt://127.0.0.1:${wizard_neo4j_port:-7687}
+$NEO4J_PASSWORD_BLOCK
 WEKNORA_SANDBOX_MODE=disabled
 DISABLE_REGISTRATION=false
-OLLAMA_BASE_URL=http://127.0.0.1:11434
-OLLAMA_OPTIONAL=true
-CONCURRENCY_POOL_SIZE=5
+CONCURRENCY_POOL_SIZE=12
 EOF
   chmod 600 "$ENV_FILE" 2>/dev/null || true
-  log_msg "Generated STANDARD config (docker compose stack detected): $ENV_FILE"
+  log_msg "Generated STANDARD config (native deps): $ENV_FILE"
 }
 
 check_process() {
