@@ -121,22 +121,28 @@
     ]
   },
   {
-    "stepTitle": "Neo4j 连接（可选）",
+    "stepTitle": "Neo4j 连接",
     "items": [
       {
         "type": "text",
         "field": "wizard_neo4j_port",
-        "label": "Neo4j bolt 端口（留空不启用图检索）",
+        "label": "Neo4j bolt 端口",
         "initValue": "7687"
       },
       {
         "type": "password",
         "field": "wizard_neo4j_password",
-        "label": "Neo4j 密码（留空不启用图检索）"
+        "label": "Neo4j 密码",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入密码"
+          }
+        ]
       },
       {
         "type": "tips",
-        "helpText": "填 Neo4j 应用安装向导中设置的密码即可启用 GraphRAG 图谱检索；留空则跳过，之后可在配置中再启用。"
+        "helpText": "填 Neo4j 应用安装向导中设置的端口与密码。GraphRAG 图谱检索依赖 Neo4j，首次进入知识库后开启知识图谱即可使用。"
       }
     ]
   }
